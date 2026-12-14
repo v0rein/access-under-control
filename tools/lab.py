@@ -50,10 +50,12 @@ def metadata():
     except subprocess.CalledProcessError:
         revision = "uncommitted"
     values = {"revision": revision}
-    for key, image in (("runtime_image", "access-under-control:local"),
-                       ("bao_image", "openbao/openbao:2.7.0"),
-                       ("db_image", "postgres:16.16-bookworm")):
-        values[key] = command("docker", "image", "inspect", image, "--format", "{{.Id}}", capture=True)
+    for key, service in (("runtime_image", "service-a"), ("bao_image", "bao"), ("db_image", "db")):
+        # Digest pulls need not create tag aliases; record the actual running image.
+        container = compose("ps", "-q", service, capture=True)
+        if not container:
+            raise ValueError("Evidence requires running services")
+        values[key] = command("docker", "inspect", container, "--format", "{{.Image}}", capture=True)
     compose("run", "--rm", "-T", "experiment", "python", "-m", "lab.evidence", "metadata", input=json.dumps(values))
 
 
@@ -87,6 +89,7 @@ def main():
         compose("run", "--rm", "configure", "python", "-m", "lab.bootstrap", "unseal")
         compose("up", "-d", "service-a", "service-b")
     else:
+        command(sys.executable, "-m", "unittest", "discover", "-s", "tools", "-p", "test_*.py", "-v")
         compose("build")
         compose("run", "--rm", "unit")
         compose("up", "-d", "service-a", "service-b")
