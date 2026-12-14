@@ -1,0 +1,12 @@
+{
+  "db_name": "ledger",
+  "creation_statements": [
+    "CREATE ROLE \"{{name}}\" WITH LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD '{{password}}' VALID UNTIL '{{expiration}}'; GRANT service_a_reader TO \"{{name}}\" WITH INHERIT TRUE, SET FALSE;"
+  ],
+  "revocation_statements": [
+    "ALTER ROLE \"{{name}}\" NOLOGIN; SELECT lab_admin.terminate_login('{{name}}'); DROP ROLE \"{{name}}\";"
+  ],
+  "renew_statements": ["ALTER ROLE \"{{name}}\" VALID UNTIL '{{expiration}}';"],
+  "default_ttl": "30s",
+  "max_ttl": "60s"
+}

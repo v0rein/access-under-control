@@ -1,0 +1,149 @@
+name: access-under-control-v1
+
+x-runtime: &runtime
+  image: access-under-control:local
+  user: "1000:1000"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 80
+  mem_limit: 192m
+  tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
+
+services:
+  pki:
+    <<: *runtime
+    profiles: [setup]
+    user: "0:0"
+    # Only this offline initializer needs ownership changes for named volumes.
+    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE]
+    network_mode: none
+    command: [python, -m, lab.bootstrap, pki]
+    volumes:
+      - state:/state
+      - bao-id:/pki/bao
+      - db-id:/pki/db
+      - a-id:/pki/service-a
+      - b-id:/pki/service-b
+      - operator-id:/pki/operator
+      - bao-data:/bao-data
+      - audit:/audit
+      - pgdata:/pgdata
+
+  bao:
+    image: openbao/openbao:2.7.0@sha256:71156a1c6623a5fa3f5e61b0c6a8ead0faf0df29a778339188443551995d1315
+    user: "1000:1000"
+    entrypoint: [bao]
+    command: [server, -config=/config/bao.hcl]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 100
+    mem_limit: 384m
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
+    networks: [lab]
+    volumes:
+      - ./config/bao.hcl:/config/bao.hcl:ro
+      - bao-id:/identity:ro
+      - bao-data:/bao/data
+      - audit:/audit
+
+  db:
+    image: postgres:16.16-bookworm@sha256:a49f7438ba03589f9b1ca062f2da82e899b48ea1dc50d2449fa09a70be83ebca
+    user: "999:999"
+    environment:
+      POSTGRES_DB: ledger
+      POSTGRES_PASSWORD_FILE: /run/bootstrap/db-password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=peer
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/identity/server.crt
+      - -c
+      - ssl_key_file=/identity/server.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - log_statement=none
+      - -c
+      - log_min_error_statement=panic
+      - -c
+      - hba_file=/config/pg_hba.conf
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 100
+    mem_limit: 256m
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+      - /var/run/postgresql:rw,noexec,nosuid,size=8m,uid=999,gid=999
+    networks: [lab]
+    volumes:
+      - db-id:/identity:ro
+      - state:/run/bootstrap:ro
+      - pgdata:/var/lib/postgresql/data
+      - ./config/database/pg_hba.conf:/config/pg_hba.conf:ro
+
+  configure:
+    <<: *runtime
+    networks: [lab]
+    profiles: [setup]
+    command: [python, -m, lab.bootstrap, configure]
+    volumes:
+      - state:/state
+      - operator-id:/identity:ro
+      - a-id:/pki/service-a:ro
+      - b-id:/pki/service-b:ro
+      - operator-id:/pki/operator:ro
+      - ./config:/config:ro
+
+  service-a:
+    <<: *runtime
+    build: .
+    networks: [lab]
+    command: [python, -m, lab.service, service-a]
+    volumes: [a-id:/identity:ro]
+
+  service-b:
+    <<: *runtime
+    networks: [lab]
+    command: [python, -m, lab.service, service-b]
+    volumes: [b-id:/identity:ro]
+
+  experiment:
+    <<: *runtime
+    networks: [lab]
+    profiles: [test]
+    command: [python, -m, lab.experiment]
+    volumes:
+      - operator-id:/identity:ro
+      # Runner simulates theft; application containers never receive these other identities.
+      - a-id:/pki/service-a:ro
+      - b-id:/pki/service-b:ro
+      - audit:/audit:ro
+      - ./evidence/runs:/evidence
+
+  unit:
+    <<: *runtime
+    profiles: [test]
+    network_mode: none
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=32m"]
+
+networks:
+  lab:
+    internal: true
+
+volumes:
+  state:
+  bao-id:
+  db-id:
+  a-id:
+  b-id:
+  operator-id:
+  bao-data:
+  audit:
+  pgdata:
