@@ -12,7 +12,8 @@ from pathlib import Path
 
 import psycopg
 
-from lab.client import BaoClient, BaoError, connect_db
+from lab.client import BaoClient, BaoError, connect_db, tls_context
+from lab.evidence import metadata as sanitize_metadata
 
 
 class CheckFailed(Exception):
@@ -38,8 +39,7 @@ class Report:
         metadata_path = directory / "metadata.json"
         metadata = json.loads(metadata_path.read_text()) if metadata_path.exists() else {}
         # Host metadata is untrusted input: export only bounded immutable identifiers.
-        metadata = {k: v for k, v in metadata.items() if k in {"revision", "runtime_image", "bao_image", "db_image"}
-                    and isinstance(v, str) and len(v) <= 160 and all(c.isalnum() or c in ":@._-" for c in v)}
+        metadata = sanitize_metadata(metadata)
         data = {"started_at": self.started, "finished_at": datetime.now(timezone.utc).isoformat(),
                 "passed": bool(self.checks) and all(c["passed"] for c in self.checks),
                 "checks": self.checks, "metadata": metadata, "audit": audit}
@@ -60,7 +60,7 @@ def wait_for(predicate, timeout=20):
 
 def balance(identity, expected):
     try:
-        with urllib.request.urlopen(f"http://{identity}:8080/balance", timeout=5) as response:
+        with urllib.request.urlopen(f"https://{identity}:8080/balance", context=tls_context(), timeout=5) as response:
             body = json.load(response)
         return body == {"service": identity, "cents": expected}
     except (OSError, ValueError):
@@ -69,7 +69,7 @@ def balance(identity, expected):
 
 def fails_closed(identity):
     try:
-        with urllib.request.urlopen(f"http://{identity}:8080/balance", timeout=5):
+        with urllib.request.urlopen(f"https://{identity}:8080/balance", context=tls_context(), timeout=5):
             return False
     except HTTPError as error:
         with error:
@@ -154,6 +154,20 @@ def run(report, request_ids):
     report.check("a_token_cannot_issue_b_credentials", denied(a, "GET", "database/creds/service-b"))
     report.check("a_token_cannot_edit_policy", denied(a, "PUT", "sys/policies/acl/service-a", {"policy": ""}))
     report.check("a_token_cannot_create_tokens", denied(a, "POST", "auth/token/create", {"policies": ["root"]}))
+    peer_denied = False
+    try:
+        with urllib.request.urlopen("https://service-b:8080/balance", context=tls_context("/pki/service-a"), timeout=5):
+            pass
+    except HTTPError as error:
+        with error:
+            peer_denied = error.code == 403 and json.load(error) == {"error": "forbidden"}
+    report.check("a_identity_cannot_read_b_application_api", peer_denied)
+    with socket.create_connection(("service-b", 8080), timeout=5):
+        # Hold TCP open without a TLS ClientHello; the server must time out this peer.
+        time.sleep(0.1)
+        started = time.monotonic()
+        responsive = wait_for(lambda: balance("service-b", 78000), 12)
+        report.check("incomplete_tls_handshake_is_bounded", responsive, recovery_seconds=round(time.monotonic() - started, 4))
 
     wrong_name = ssl.create_default_context(cafile="/identity/ca.crt")
     rejected = False

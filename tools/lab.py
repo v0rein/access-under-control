@@ -1,5 +1,6 @@
 """Cross-platform lab commands. Host Python uses only the standard library."""
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -7,14 +8,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def command(*args, capture=False):
+def command(*args, capture=False, input=None):
     result = subprocess.run(args, cwd=ROOT, check=True, text=True,
-                            stdout=subprocess.PIPE if capture else None)
+                            stdout=subprocess.PIPE if capture else None, input=input)
     return result.stdout.strip() if capture else None
 
 
-def compose(*args, capture=False):
-    return command("docker", "compose", *args, capture=capture)
+def compose(*args, capture=False, input=None):
+    return command("docker", "compose", *args, capture=capture, input=input)
 
 
 def validate():
@@ -53,9 +54,16 @@ def metadata():
                        ("bao_image", "openbao/openbao:2.7.0"),
                        ("db_image", "postgres:16.16-bookworm")):
         values[key] = command("docker", "image", "inspect", image, "--format", "{{.Id}}", capture=True)
+    compose("run", "--rm", "-T", "experiment", "python", "-m", "lab.evidence", "metadata", input=json.dumps(values))
+
+
+def export():
+    data = json.loads(compose("run", "--rm", "-T", "experiment", "python", "-m", "lab.evidence", "export", capture=True))
+    if not re.fullmatch(r"\d{8}T\d{6}\.\d{6}Z\.json", data["filename"]):
+        raise ValueError("Invalid report filename")
     directory = ROOT / "evidence" / "runs"
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "metadata.json").write_text(json.dumps(values, indent=2) + "\n")
+    (directory / data["filename"]).write_text(json.dumps(data["report"], indent=2) + "\n", encoding="utf-8")
 
 
 def main():
@@ -83,7 +91,10 @@ def main():
         compose("run", "--rm", "unit")
         compose("up", "-d", "service-a", "service-b")
         metadata()
-        compose("run", "--rm", "experiment")
+        try:
+            compose("run", "--rm", "experiment")
+        finally:
+            export()
 
 
 if __name__ == "__main__":

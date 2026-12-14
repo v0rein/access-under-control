@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -72,7 +73,11 @@ class BootstrapTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp, patch("lab.bootstrap.os.chown", create=True):
             root = Path(temp)
             args = [root / name for name in ("state", "pki", "bao-data", "audit", "pgdata")]
-            generate_pki(*args)
+            evidence = root / "evidence"
+            generate_pki(*args, evidence=evidence)
+            self.assertTrue(evidence.is_dir())
+            if os.name != "nt":
+                self.assertEqual(evidence.stat().st_mode & 0o777, 0o700)
             for name in ("service-a", "service-b", "operator", "bao", "db"):
                 server = name in ("bao", "db")
                 prefix = "server" if server else "client"
@@ -81,6 +86,21 @@ class BootstrapTests(unittest.TestCase):
                 self.assertEqual(cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName), [name])
                 usage = cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
                 self.assertEqual(list(usage), [ExtendedKeyUsageOID.SERVER_AUTH if server else ExtendedKeyUsageOID.CLIENT_AUTH])
+                ca = x509.load_pem_x509_certificate((args[1] / name / "ca.crt").read_bytes())
+                cert.verify_directly_issued_by(ca)
+            operator_public = (args[1] / "operator" / "client.crt").read_bytes()
+            for name in ("service-a", "service-b"):
+                identity = args[1] / name
+                cert = x509.load_pem_x509_certificate((identity / "server.crt").read_bytes())
+                self.assertEqual(list(cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value), [ExtendedKeyUsageOID.SERVER_AUTH])
+                self.assertEqual(cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName), [name])
+                cert.verify_directly_issued_by(ca)
+                self.assertNotEqual((identity / "client.key").read_bytes(), (identity / "server.key").read_bytes())
+                self.assertEqual((identity / "operator.crt").read_bytes(), operator_public)
+                self.assertEqual({item.name for item in identity.glob("*.key")}, {"client.key", "server.key"})
+                self.assertNotIn(b"PRIVATE KEY", (identity / "operator.crt").read_bytes())
+                if os.name != "nt":
+                    self.assertEqual((identity / "server.key").stat().st_mode & 0o777, 0o600)
             first_key = (args[1] / "service-a" / "client.key").read_bytes()
             with self.assertRaises(RuntimeError):
                 generate_pki(*args)

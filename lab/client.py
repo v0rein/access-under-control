@@ -23,6 +23,16 @@ class _NoRedirect(HTTPRedirectHandler):
         raise BaoError(code)
 
 
+def tls_context(identity_dir="/identity"):
+    identity_dir = Path(identity_dir)
+    context = ssl.create_default_context(cafile=str(identity_dir / "ca.crt"))
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(
+        str(identity_dir / "client.crt"), str(identity_dir / "client.key")
+    )
+    return context
+
+
 class BaoClient:
     def __init__(self, identity_dir="/identity", address="https://bao:8200"):
         parsed = urlsplit(address)
@@ -38,11 +48,7 @@ class BaoClient:
             raise ValueError("OpenBao address must be an HTTPS origin")
         self.address = address.rstrip("/")
         self.identity_dir = Path(identity_dir)
-        context = ssl.create_default_context(cafile=str(self.identity_dir / "ca.crt"))
-        context.minimum_version = ssl.TLSVersion.TLSv1_2
-        context.load_cert_chain(
-            str(self.identity_dir / "client.crt"), str(self.identity_dir / "client.key")
-        )
+        context = tls_context(self.identity_dir)
         self.opener = build_opener(HTTPSHandler(context=context), _NoRedirect())
         self.token = ""
 

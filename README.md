@@ -17,6 +17,8 @@ flowchart LR
   A -->|Verified TLS: SELECT A only| DB[(PostgreSQL)]
   B -->|Verified TLS: SELECT B only| DB
   R[Trusted incident operator] -->|Revoke leases and identity access| O
+  R -->|Verified mTLS and exact operator pin| A
+  R -->|Verified mTLS and exact operator pin| B
 ```
 
 The test runner deliberately receives test identities to simulate theft. The application containers receive only their own identity. There is no exploitable `/debug` endpoint added to manufacture the incident.
@@ -24,7 +26,7 @@ The test runner deliberately receives test identities to simulate theft. The app
 | Stage | What must be demonstrated |
 |---|---|
 | Normal operation | Both services read their own synthetic balance |
-| Password theft | A's credential reads A but cannot read B, write, create roles or grant privileges |
+| Password theft | A's credential reads A but cannot read B, write, create roles or grant privileges; A's identity also cannot read B through its application API |
 | Lease revocation | That password cannot reconnect, its active session ends, both services remain usable |
 | Surviving identity | A can obtain another allowed credential: password revocation alone was insufficient |
 | Identity containment | Disable A login, discover and revoke A tokens, revoke A leases; old tokens and passwords fail, B still works |
@@ -52,7 +54,7 @@ python tools/lab.py test
 
 `setup` is one-shot and refuses existing or partial state. It never deletes volumes to make a failed bootstrap disappear. Inspect private state locally if it fails; do not paste root material or raw logs into an issue. Initialization uses a longer, bounded timeout and never retries a possibly completed initialization request.
 
-No host ports are published. The experiment probes the application HTTP endpoints only inside an internal Docker network. Application HTTP is intentionally internal and unauthenticated; OpenBao and all DB connections use verified TLS, and PostgreSQL rejects non-TLS network connections.
+No host ports are published. The experiment probes application HTTPS endpoints only inside an internal Docker network. Applications require mTLS and authorize the exact operator client certificate; another service's valid identity is denied. OpenBao and all DB connections use verified TLS, and PostgreSQL rejects non-TLS network connections.
 
 Fresh certificates last **48 hours**; the local signing key is discarded after provisioning. An expired lab needs new trust material in a separate Compose project or an explicit operator-managed renewal process. `resume` cannot renew expired certificates. This is intentionally a short-lived experiment, not a deployed service.
 
@@ -69,7 +71,7 @@ Fresh certificates last **48 hours**; the local signing key is discarded after p
 
 ## What the evidence means
 
-Runs write JSON to `evidence/runs/` (ignored by Git). Each report records named checks, overall outcome, UTC timestamps, source revision (with `-dirty` when applicable), runtime image identifiers, selected timings and audit correlation hashes. Failure exits nonzero. The CI artifact contains these summaries, never raw OpenBao audit logs.
+Runs first write JSON to a private Docker evidence volume. The host exports sanitized reports through container stdout to `evidence/runs/` (ignored by Git); no host directory is mounted for container writes, so different Linux host/container UIDs do not require world-writable directories. Each report records named checks, overall outcome, UTC timestamps, source revision (with `-dirty` when applicable), runtime image identifiers, selected timings and audit correlation hashes. Failure exits nonzero. The CI artifact contains these summaries, never raw OpenBao audit logs.
 
 `revoke_api_seconds` measures the synchronous lease-revocation API call, not human incident response or a latency percentile. `observed_seconds` measures polling until session termination during automatic cleanup, not a hard real-time TTL guarantee. A successful run is one local observation.
 
@@ -77,9 +79,11 @@ PostgreSQL password expiration blocks new authentication; it does not itself kil
 
 Restoring the same certificate is explicitly a repeatable lab reset after the simulated compromise is removed. For a real stolen private key, replace the workload and rotate its identity before restoring access. This repository does not claim to automate that production response.
 
+The containment drill is sequential. Deleting the certificate role and sweeping a snapshot of token accessors does not prove atomic eviction against concurrent logins or credential issuance already in flight. Real incident containment also needs workload isolation and an issuance-denial gate before reconciliation; the reported checks cover the controlled sequence and discovered tokens.
+
 ## Scope
 
-Threat model: an attacker steals a service DB credential or its application identity. The host, Docker daemon, operator, OpenBao, and DB administration remain trusted. Docker administrators can bypass these boundaries. The single-node Raft backend has no HA, disaster recovery, external key custody, public-cloud IAM, or production-grade workload attestation. No compliance certification is implied.
+Threat model: an attacker steals a service DB credential or its application identity. The host, Docker daemon, operator, OpenBao, and DB administration remain trusted. Docker administrators can bypass these boundaries. Confidentiality and permission containment are tested; tenant-level denial-of-service isolation is not. A credential-issuance or connection flood can exhaust the shared broker/database. The single-node Raft backend has no HA, disaster recovery, external key custody, public-cloud IAM, or production-grade workload attestation. No compliance certification is implied.
 
 The project focuses on identity and access lifecycle. It complements CI scanning/supply-chain and runtime-detection portfolios; adding Kubernetes, a dashboard, SIEM, or a scanner suite would not strengthen these particular assertions.
 

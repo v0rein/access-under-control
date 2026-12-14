@@ -1,4 +1,4 @@
-name: access-under-control-v1
+name: access-under-control-v2
 
 x-runtime: &runtime
   image: access-under-control:local
@@ -29,6 +29,7 @@ services:
       - bao-data:/bao-data
       - audit:/audit
       - pgdata:/pgdata
+      - evidence:/evidence
 
   bao:
     image: openbao/openbao:2.7.0@sha256:71156a1c6623a5fa3f5e61b0c6a8ead0faf0df29a778339188443551995d1315
@@ -125,7 +126,7 @@ services:
       - a-id:/pki/service-a:ro
       - b-id:/pki/service-b:ro
       - audit:/audit:ro
-      - ./evidence/runs:/evidence
+      - evidence:/evidence
 
   unit:
     <<: *runtime
@@ -147,3 +148,4 @@ volumes:
   bao-data:
   audit:
   pgdata:
+  evidence:

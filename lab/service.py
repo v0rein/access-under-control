@@ -1,7 +1,11 @@
 """Internal-only read service; no host port or administrative fallback."""
 
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import hashlib
+import hmac
 import json
+from pathlib import Path
+import ssl
 import sys
 
 import psycopg
@@ -62,11 +66,60 @@ class Service:
         self.credentials = None
 
 
-def handler_for(service):
+def server_context(identity_dir="/identity"):
+    identity_dir = Path(identity_dir)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(
+        str(identity_dir / "server.crt"), str(identity_dir / "server.key")
+    )
+    context.load_verify_locations(cafile=str(identity_dir / "ca.crt"))
+    context.verify_mode = ssl.CERT_REQUIRED
+    return context
+
+
+def operator_fingerprint(identity_dir="/identity"):
+    certificate = (Path(identity_dir) / "operator.crt").read_text()
+    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(certificate)).digest()
+
+
+class TLSHTTPServer(HTTPServer):
+    def __init__(self, address, handler, context):
+        self.context = context
+        super().__init__(address, handler)
+
+    def get_request(self):
+        connection, address = super().get_request()
+        # Bound unauthenticated handshakes before the handler can set its timeout.
+        connection.settimeout(5)
+        try:
+            return self.context.wrap_socket(connection, server_side=True), address
+        except BaseException:
+            connection.close()
+            raise
+
+
+def handler_for(service, operator_pin=None):
+    expected_pin = operator_pin if operator_pin is not None else operator_fingerprint(
+        service.client.identity_dir
+    )
+
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
             super().setup()
             self.connection.settimeout(5)
+
+        def parse_request(self):
+            if not super().parse_request():
+                return False
+            certificate = self.connection.getpeercert(binary_form=True)
+            if not certificate or not hmac.compare_digest(
+                hashlib.sha256(certificate).digest(), expected_pin
+            ):
+                self._json(403, {"error": "forbidden"})
+                self.close_connection = True
+                return False
+            return True
 
         def do_GET(self):
             if self.path == "/healthz":
@@ -109,7 +162,10 @@ def handler_for(service):
 def main():
     service = Service(sys.argv[1])
     try:
-        with HTTPServer(("0.0.0.0", 8080), handler_for(service)) as server:
+        with TLSHTTPServer(
+            ("0.0.0.0", 8080), handler_for(service),
+            server_context(service.client.identity_dir),
+        ) as server:
             server.serve_forever()
     finally:
         service.close()

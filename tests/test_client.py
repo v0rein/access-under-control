@@ -1,4 +1,5 @@
 import io
+import hashlib
 import json
 from pathlib import Path
 import ssl
@@ -9,11 +10,16 @@ from urllib.request import Request
 
 import psycopg
 
-from lab.client import BaoClient, BaoError, _NoRedirect, connect_db
-from lab.service import QUERIES, Service, ServiceUnavailable, handler_for
+from lab.client import BaoClient, BaoError, _NoRedirect, connect_db, tls_context
+from lab.service import (
+    QUERIES, Service, ServiceUnavailable, handler_for, operator_fingerprint,
+    server_context, TLSHTTPServer,
+)
 
 
 CREDS = {"lease_id": "lease", "data": {"username": "reader", "password": "secret"}}
+OPERATOR_CERT = b"operator-leaf-certificate"
+OPERATOR_PIN = hashlib.sha256(OPERATOR_CERT).digest()
 
 
 class ClientTests(unittest.TestCase):
@@ -36,6 +42,14 @@ class ClientTests(unittest.TestCase):
             str(Path("/identity/client.crt")), str(Path("/identity/client.key"))
         )
         self.assertEqual(client.token, "")
+
+    def test_reusable_tls_context_preserves_ca_verification(self):
+        with patch("lab.client.ssl.create_default_context") as factory:
+            self.assertIs(tls_context("/operator"), factory.return_value)
+        factory.assert_called_once_with(cafile=str(Path("/operator/ca.crt")))
+        factory.return_value.load_cert_chain.assert_called_once_with(
+            str(Path("/operator/client.crt")), str(Path("/operator/client.key"))
+        )
 
     def test_rejects_insecure_or_non_origin_address(self):
         for address in ("http://bao:8200", "https://x:y@bao", "https://bao/path"):
@@ -200,7 +214,7 @@ class ServiceTests(unittest.TestCase):
     def test_http_error_is_generic(self):
         service = self.service()
         service.balance = MagicMock(side_effect=ServiceUnavailable("password=secret"))
-        handler = object.__new__(handler_for(service))
+        handler = object.__new__(handler_for(service, OPERATOR_PIN))
         handler.path = "/balance"
         handler._json = MagicMock()
         handler.do_GET()
@@ -208,12 +222,90 @@ class ServiceTests(unittest.TestCase):
 
     def test_health_is_process_liveness_only(self):
         service = self.service()
-        handler = object.__new__(handler_for(service))
+        handler = object.__new__(handler_for(service, OPERATOR_PIN))
         handler.path = "/healthz"
         handler._json = MagicMock()
         handler.do_GET()
         handler._json.assert_called_once_with(200, {"status": "process-alive"})
         service.client.credentials.assert_not_called()
+
+    def test_server_requires_verified_client_certificate(self):
+        with patch("lab.service.ssl.SSLContext") as factory:
+            self.assertIs(server_context("/identity"), factory.return_value)
+        factory.assert_called_once_with(ssl.PROTOCOL_TLS_SERVER)
+        context = factory.return_value
+        self.assertEqual(context.minimum_version, ssl.TLSVersion.TLSv1_2)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        context.load_cert_chain.assert_called_once_with(
+            str(Path("/identity/server.crt")), str(Path("/identity/server.key"))
+        )
+        context.load_verify_locations.assert_called_once_with(
+            cafile=str(Path("/identity/ca.crt"))
+        )
+
+    def test_handshake_timeout_set_before_wrapping_accepted_socket(self):
+        connection = MagicMock()
+        server = object.__new__(TLSHTTPServer)
+        server.context = MagicMock()
+        events = []
+        connection.settimeout.side_effect = lambda value: events.append(("timeout", value))
+        server.context.wrap_socket.side_effect = lambda *args, **kwargs: events.append(("wrap", kwargs)) or "TLS"
+        with patch("lab.service.HTTPServer.get_request", return_value=(connection, "peer")):
+            self.assertEqual(server.get_request(), ("TLS", "peer"))
+        self.assertEqual(events, [("timeout", 5), ("wrap", {"server_side": True})])
+        connection.close.assert_not_called()
+
+    def test_failed_handshake_closes_accepted_socket(self):
+        connection = MagicMock()
+        server = object.__new__(TLSHTTPServer)
+        server.context = MagicMock()
+        server.context.wrap_socket.side_effect = ssl.SSLError("bad peer")
+        with patch("lab.service.HTTPServer.get_request", return_value=(connection, "peer")):
+            with self.assertRaises(ssl.SSLError):
+                server.get_request()
+        connection.close.assert_called_once()
+
+    def test_operator_pin_uses_exact_certificate_not_common_name(self):
+        with patch("lab.service.Path.read_text", return_value="PEM"), patch(
+            "lab.service.ssl.PEM_cert_to_DER_cert", return_value=OPERATOR_CERT
+        ):
+            self.assertEqual(operator_fingerprint("/identity"), OPERATOR_PIN)
+
+    def test_authorization_precedes_every_method_dispatch(self):
+        service = self.service()
+        for method in ("GET", "POST", "TRACE"):
+            for path in ("/balance", "/healthz", "/missing"):
+                with self.subTest(method=method, path=path):
+                    handler = object.__new__(handler_for(service, OPERATOR_PIN))
+                    handler.command = method
+                    handler.path = path
+                    handler.connection = MagicMock()
+                    handler.connection.getpeercert.return_value = b"service-a-leaf"
+                    handler._json = MagicMock()
+                    with patch("lab.service.BaseHTTPRequestHandler.parse_request", return_value=True):
+                        self.assertFalse(handler.parse_request())
+                    handler.connection.getpeercert.assert_called_once_with(binary_form=True)
+                    handler._json.assert_called_once_with(403, {"error": "forbidden"})
+                    self.assertTrue(handler.close_connection)
+        service.client.credentials.assert_not_called()
+
+    def test_operator_certificate_is_allowed(self):
+        handler = object.__new__(handler_for(self.service(), OPERATOR_PIN))
+        handler.connection = MagicMock()
+        handler.connection.getpeercert.return_value = OPERATOR_CERT
+        handler._json = MagicMock()
+        with patch("lab.service.BaseHTTPRequestHandler.parse_request", return_value=True):
+            self.assertTrue(handler.parse_request())
+        handler._json.assert_not_called()
+
+    def test_missing_client_certificate_is_denied(self):
+        handler = object.__new__(handler_for(self.service(), OPERATOR_PIN))
+        handler.connection = MagicMock()
+        handler.connection.getpeercert.return_value = None
+        handler._json = MagicMock()
+        with patch("lab.service.BaseHTTPRequestHandler.parse_request", return_value=True):
+            self.assertFalse(handler.parse_request())
+        handler._json.assert_called_once_with(403, {"error": "forbidden"})
 
 
 if __name__ == "__main__":

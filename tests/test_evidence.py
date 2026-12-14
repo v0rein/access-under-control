@@ -7,6 +7,7 @@ from urllib.error import HTTPError
 from unittest.mock import patch
 
 from lab.experiment import CheckFailed, Report, audit_projection, fails_closed
+from lab.evidence import metadata
 
 
 class EvidenceTests(unittest.TestCase):
@@ -21,11 +22,15 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(report.checks, [{"name": "cross_service_denied", "passed": False}])
 
     def test_network_failure_cannot_count_as_fail_closed(self):
-        with patch("lab.experiment.urllib.request.urlopen", side_effect=OSError("network down")):
+        with patch("lab.experiment.tls_context"), patch("lab.experiment.urllib.request.urlopen", side_effect=OSError("network down")):
             self.assertFalse(fails_closed("service-a"))
         error = HTTPError("http://service-a:8080/balance", 503, "unavailable", {}, io.BytesIO(b'{"error":"service unavailable"}'))
-        with patch("lab.experiment.urllib.request.urlopen", side_effect=error):
+        with patch("lab.experiment.tls_context"), patch("lab.experiment.urllib.request.urlopen", side_effect=error):
             self.assertTrue(fails_closed("service-a"))
+
+    def test_metadata_drops_unknown_fields_and_control_characters(self):
+        self.assertEqual(metadata({"password": "secret", "revision": "abc123", "runtime_image": "sha256:valid", "bao_image": "bad\nvalue"}),
+                         {"revision": "abc123", "runtime_image": "sha256:valid"})
 
     def test_audit_exports_only_correlated_allowlisted_fields(self):
         raw = json.dumps({"type": "response", "request": {"id": "correlated", "path": "database/creds/service-a", "operation": "read", "client_token": "secret"},

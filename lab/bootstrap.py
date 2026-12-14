@@ -56,7 +56,7 @@ def _directory(path: Path, uid: int = 1000, mode: int = 0o700) -> None:
 def generate_pki(
     state: Path = Path("/state"), pki: Path = Path("/pki"),
     bao_data: Path = Path("/bao-data"), audit: Path = Path("/audit"),
-    pgdata: Path = Path("/pgdata"),
+    pgdata: Path = Path("/pgdata"), evidence: Path | None = None,
 ) -> None:
     _directory(state, mode=0o755)
     if any(state.iterdir()) or any(pki.glob("*/*")):
@@ -65,6 +65,8 @@ def generate_pki(
     _directory(bao_data)
     _directory(audit)
     _directory(pgdata, uid=999)
+    if evidence is not None:
+        _directory(evidence)
     now = datetime.now(timezone.utc)
     ca_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
     ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Access Under Control local CA")])
@@ -78,22 +80,25 @@ def generate_pki(
         uid = 999 if name == "db" else 1000
         target = pki / name
         _directory(target, uid)
-        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        server = name in ("bao", "db")
-        cert = (x509.CertificateBuilder()
-                .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)]))
-                .issuer_name(ca.subject).public_key(key.public_key())
-                .serial_number(x509.random_serial_number())
-                .not_valid_before(now - timedelta(minutes=1)).not_valid_after(now + timedelta(hours=48))
-                .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
-                .add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), critical=False)
-                .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH if server else ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
-                .add_extension(x509.KeyUsage(True, False, server, False, False, False, False, False, False), critical=True)
-                .sign(ca_key, hashes.SHA256()))
-        prefix = "server" if server else "client"
         _write(target / "ca.crt", ca.public_bytes(serialization.Encoding.PEM), 0o444, uid)
-        _write(target / f"{prefix}.crt", cert.public_bytes(serialization.Encoding.PEM), 0o444, uid)
-        _write(target / f"{prefix}.key", key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()), uid=uid)
+        purposes = ("server",) if name in ("bao", "db") else ("client", "server") if name in ("service-a", "service-b") else ("client",)
+        for prefix in purposes:
+            key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+            server = prefix == "server"
+            cert = (x509.CertificateBuilder()
+                    .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)]))
+                    .issuer_name(ca.subject).public_key(key.public_key())
+                    .serial_number(x509.random_serial_number())
+                    .not_valid_before(now - timedelta(minutes=1)).not_valid_after(now + timedelta(hours=48))
+                    .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+                    .add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), critical=False)
+                    .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH if server else ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
+                    .add_extension(x509.KeyUsage(True, False, server, False, False, False, False, False, False), critical=True)
+                    .sign(ca_key, hashes.SHA256()))
+            _write(target / f"{prefix}.crt", cert.public_bytes(serialization.Encoding.PEM), 0o444, uid)
+            _write(target / f"{prefix}.key", key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()), uid=uid)
+    for name in ("service-a", "service-b"):
+        _write(pki / name / "operator.crt", (pki / "operator" / "client.crt").read_bytes(), 0o444)
     _write(state / "db-password", secrets.token_urlsafe(36).encode(), 0o444)
     _write(state / "initialized", b"PKI ready\n")
     (state / "initializing").unlink()
@@ -242,7 +247,7 @@ def unseal(state: Path = Path("/state")) -> None:
 
 
 def main() -> None:
-    commands = {"pki": generate_pki, "configure": configure, "unseal": unseal}
+    commands = {"pki": lambda: generate_pki(evidence=Path("/evidence")), "configure": configure, "unseal": unseal}
     if len(sys.argv) != 2 or sys.argv[1] not in commands:
         raise SystemExit("Usage: python -m lab.bootstrap pki|configure|unseal")
     try:
