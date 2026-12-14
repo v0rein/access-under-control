@@ -16,6 +16,6 @@ Both runs verify DB permissions, cross-service API denial, exact identity select
 
 The bootstrap separately verified four manager permission denials (both schemas, SET ROLE, out-of-scope session termination) and lack of unrestricted session-signaling membership. The temporary root material was removed after root-token revocation.
 
-Independent review found and corrected unauthenticated peer API access and Linux bind-mount UID assumptions. The mTLS regression suite and real-container assertions cover those fixes. Gitleaks found no secret material; actionlint accepted the workflow. Hosted GitHub Actions has not run because this repository has no remote.
+Independent review found and corrected unauthenticated peer API access and Linux bind-mount UID assumptions. The mTLS regression suite and real-container assertions cover those fixes. Gitleaks found no secret material; actionlint accepted the workflow. These reports document local runs before publication; current hosted results and artifacts are available in [GitHub Actions](https://github.com/v0rein/access-under-control/actions/workflows/verify.yml).
 
 Two observations are not a latency distribution, production security certification, atomic eviction proof under adversarial concurrency, or a DoS isolation test. See the main README for the trust model and limits. No cloud resources were deployed.

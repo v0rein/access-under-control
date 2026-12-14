@@ -1,5 +1,7 @@
 # Access Under Control
 
+[![Security experiment](https://github.com/v0rein/access-under-control/actions/workflows/verify.yml/badge.svg)](https://github.com/v0rein/access-under-control/actions/workflows/verify.yml)
+
 **A stolen database password is not the same incident as a stolen workload identity.** This local DevSecOps experiment proves the difference, then tests least privilege, credential revocation, identity containment, and service recovery.
 
 Security configuration, identities' trust rules, database permissions, attack checks, infrastructure, and evidence collection live in Git. Generated private keys, passwords and tokens do not.
@@ -36,7 +38,7 @@ The test runner deliberately receives test identities to simulate theft. The app
 
 ## Run
 
-Verified locally: **40 unit tests and 32 integration assertions passed twice**, including a restart/unseal between runs. [Actual sanitized evidence](evidence/README.md). Hosted CI is configured but has not run; the repository is local.
+Verified locally: **40 unit tests and 32 integration assertions passed twice**, including a restart/unseal between runs. [Actual sanitized evidence](evidence/README.md). [GitHub Actions](https://github.com/v0rein/access-under-control/actions/workflows/verify.yml) reproduces the experiment and preserves sanitized run artifacts.
 
 Requirements: Docker Engine with Compose v2+, Linux containers, Python 3.10+ on the host (standard library only), Git. Windows with Docker Desktop works; no WSL tooling is required. The locked wheels target Linux x86-64/Python 3.12. Container memory limits total approximately 1.5 GiB during tests; allow additional Docker overhead.
 
