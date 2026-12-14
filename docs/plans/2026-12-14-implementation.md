@@ -11,23 +11,23 @@ No secrets in Git, reports, argv, environment variables or Terraform state. No h
 Wrong identity at cert login; surviving tokens after auth-role deletion; existing sessions after password expiry; broad DB-manager privileges; false PASS due to network failure instead of permission denial.
 
 ### Task 1: Infrastructure and policy contract
-- [ ] Write Compose, Dockerfile, dependency locks, OpenBao TLS configuration, role and policy payloads, SQL schema and least-privilege manager.
-- [ ] Bootstrap local PKI and database; initialize/unseal/configure OpenBao; verify operator identity then revoke root.
-- [ ] Validate Compose and prove manager cannot read service data or manage arbitrary users.
+- [x] Write Compose, Dockerfile, dependency locks, OpenBao TLS configuration, role and policy payloads, SQL schema and least-privilege manager.
+- [x] Bootstrap local PKI and database; initialize/unseal/configure OpenBao; verify operator identity then revoke root.
+- [x] Validate Compose and prove manager cannot read service data or manage arbitrary users.
 
 ### Task 2: Workload client
-- [ ] Implement `BaoClient(identity)` with verified TLS, bounded timeouts and generic safe errors, `login()` and scoped credential issuance.
-- [ ] Implement `Service(identity)` with own DB connection, bounded reauthentication and replacement on revoked credentials; no admin fallback.
-- [ ] Unit tests exercise certificate validation failures, denial handling, token refresh and credential replacement.
+- [x] Implement `BaoClient(identity)` with verified TLS, bounded timeouts and generic safe errors, `login()` and scoped credential issuance.
+- [x] Implement `Service(identity)` with own DB connection, bounded reauthentication and replacement on revoked credentials; no admin fallback.
+- [x] Unit tests exercise certificate validation failures, denial handling, token refresh and credential replacement.
 
 ### Task 3: Evidence and integration
-- [ ] Run real services; attack own/cross-schema, writes and escalation; assert exact SQLSTATE.
-- [ ] Hold active sessions, revoke, prove reconnect denied, service recovery and unaffected B.
-- [ ] Demonstrate identity reissuance, containment of new login and existing tokens, then explicit lab reset.
-- [ ] Observe expiry and audit records; export only allowlisted fields and revision/image metadata.
-- [ ] Run full integration twice without destructive reset, unit tests, and independent review.
+- [x] Run real services; attack own/cross-schema, writes and escalation; assert exact SQLSTATE.
+- [x] Hold active sessions, revoke, prove reconnect denied, service recovery and unaffected B.
+- [x] Demonstrate identity reissuance, containment of new login and existing tokens, then explicit lab reset.
+- [x] Observe expiry and audit records; export only allowlisted fields and revision/image metadata.
+- [x] Run full integration twice without destructive reset, unit tests, and independent review.
 
 ### Task 4: Delivery
-- [ ] README with threat model, trust boundaries, commands, measured evidence, limitations and architecture.
-- [ ] Minimal-permission CI, pinned dependencies and secret-exclusion checks.
-- [ ] Save durable outcomes to shared Obsidian vault; no remote publication without instruction.
+- [x] README with threat model, trust boundaries, commands, measured evidence, limitations and architecture.
+- [x] Minimal-permission CI, pinned dependencies and secret-exclusion checks.
+- [x] Save durable outcomes to shared Obsidian vault; no remote publication without instruction.

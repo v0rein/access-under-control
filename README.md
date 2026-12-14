@@ -36,6 +36,8 @@ The test runner deliberately receives test identities to simulate theft. The app
 
 ## Run
 
+Verified locally: **40 unit tests and 32 integration assertions passed twice**, including a restart/unseal between runs. [Actual sanitized evidence](evidence/README.md). Hosted CI is configured but has not run; the repository is local.
+
 Requirements: Docker Engine with Compose v2+, Linux containers, Python 3.10+ on the host (standard library only), Git. Windows with Docker Desktop works; no WSL tooling is required. The locked wheels target Linux x86-64/Python 3.12. Container memory limits total approximately 1.5 GiB during tests; allow additional Docker overhead.
 
 ```powershell

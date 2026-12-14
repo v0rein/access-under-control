@@ -1,0 +1,191 @@
+{
+  "started_at": "2026-12-14T05:58:24.472618+00:00",
+  "finished_at": "2026-12-14T05:59:01.142045+00:00",
+  "passed": true,
+  "checks": [
+    {
+      "name": "both_services_read_own_data",
+      "passed": true
+    },
+    {
+      "name": "a_certificate_cannot_select_b_identity",
+      "passed": true
+    },
+    {
+      "name": "a_token_cannot_issue_b_credentials",
+      "passed": true
+    },
+    {
+      "name": "a_token_cannot_edit_policy",
+      "passed": true
+    },
+    {
+      "name": "a_token_cannot_create_tokens",
+      "passed": true
+    },
+    {
+      "name": "a_identity_cannot_read_b_application_api",
+      "passed": true
+    },
+    {
+      "name": "incomplete_tls_handshake_is_bounded",
+      "passed": true,
+      "recovery_seconds": 4.9094
+    },
+    {
+      "name": "tls_wrong_hostname_rejected",
+      "passed": true
+    },
+    {
+      "name": "tls_untrusted_ca_rejected",
+      "passed": true
+    },
+    {
+      "name": "database_rejects_plaintext_connections",
+      "passed": true
+    },
+    {
+      "name": "stolen_credential_reads_a",
+      "passed": true
+    },
+    {
+      "name": "stolen_credential_cannot_read_b",
+      "passed": true
+    },
+    {
+      "name": "stolen_credential_cannot_write",
+      "passed": true
+    },
+    {
+      "name": "stolen_credential_cannot_create_roles",
+      "passed": true
+    },
+    {
+      "name": "stolen_credential_cannot_escalate",
+      "passed": true
+    },
+    {
+      "name": "revoked_credential_cannot_reconnect",
+      "passed": true,
+      "revoke_api_seconds": 0.0442
+    },
+    {
+      "name": "revocation_terminates_existing_session",
+      "passed": true
+    },
+    {
+      "name": "services_recover_after_all_a_leases_revoked",
+      "passed": true
+    },
+    {
+      "name": "application_obtained_replacement_credentials",
+      "passed": true
+    },
+    {
+      "name": "surviving_identity_can_reissue_after_db_revoke",
+      "passed": true
+    },
+    {
+      "name": "containment_revokes_discovered_a_tokens",
+      "passed": true,
+      "revoked_token_count": 2
+    },
+    {
+      "name": "contained_identity_cannot_log_in",
+      "passed": true
+    },
+    {
+      "name": "contained_existing_token_cannot_issue",
+      "passed": true
+    },
+    {
+      "name": "contained_db_credential_cannot_reconnect",
+      "passed": true
+    },
+    {
+      "name": "contained_service_fails_closed",
+      "passed": true
+    },
+    {
+      "name": "service_b_unaffected_by_a_containment",
+      "passed": true
+    },
+    {
+      "name": "trusted_workload_recovers_after_lab_reset",
+      "passed": true
+    },
+    {
+      "name": "lease_has_bounded_lifetime",
+      "passed": true,
+      "lease_seconds": 30
+    },
+    {
+      "name": "expiry_cleanup_terminates_existing_session",
+      "passed": true,
+      "observed_seconds": 30.0548
+    },
+    {
+      "name": "expired_credential_cannot_reconnect",
+      "passed": true
+    },
+    {
+      "name": "both_services_work_after_expiry",
+      "passed": true
+    },
+    {
+      "name": "issuance_correlated_with_audit",
+      "passed": true,
+      "correlated_issuances": 3
+    }
+  ],
+  "metadata": {
+    "revision": "c8468aad36152f4cd26d87859cba79ba67de1e65",
+    "runtime_image": "sha256:19265a08841e4361b96b5b3f7b77068df7fe54205da3ef35fb3af2ee07514bc6",
+    "bao_image": "sha256:71156a1c6623a5fa3f5e61b0c6a8ead0faf0df29a778339188443551995d1315",
+    "db_image": "sha256:a49f7438ba03589f9b1ca062f2da82e899b48ea1dc50d2449fa09a70be83ebca"
+  },
+  "audit": [
+    {
+      "type": "request",
+      "operation": "read",
+      "path": "database/creds/service-a",
+      "error": false,
+      "request_id_sha256": "9337829924042c145bf57aa3e53b23cac4b22db973c99a9a625a4ed565859213"
+    },
+    {
+      "type": "response",
+      "operation": "read",
+      "path": "database/creds/service-a",
+      "error": false,
+      "request_id_sha256": "9337829924042c145bf57aa3e53b23cac4b22db973c99a9a625a4ed565859213"
+    },
+    {
+      "type": "request",
+      "operation": "read",
+      "path": "database/creds/service-a",
+      "error": false,
+      "request_id_sha256": "a8aa032c8b3fb100836d519b862a276d6f036c725bf0ee8d7d03a1878ea1d91f"
+    },
+    {
+      "type": "response",
+      "operation": "read",
+      "path": "database/creds/service-a",
+      "error": false,
+      "request_id_sha256": "a8aa032c8b3fb100836d519b862a276d6f036c725bf0ee8d7d03a1878ea1d91f"
+    },
+    {
+      "type": "request",
+      "operation": "read",
+      "path": "database/creds/service-a",
+      "error": false,
+      "request_id_sha256": "f8d9318795757177a03e56adee5f7bc2deaab60518cb2b1fd613e5d0c6ea0551"
+    },
+    {
+      "type": "response",
+      "operation": "read",
+      "path": "database/creds/service-a",
+      "error": false,
+      "request_id_sha256": "f8d9318795757177a03e56adee5f7bc2deaab60518cb2b1fd613e5d0c6ea0551"
+    }
+  ]
+}
